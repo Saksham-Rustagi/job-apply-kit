@@ -34,7 +34,8 @@ def _load(p, default):
 def _append(row):
     TRACKER.parent.mkdir(exist_ok=True)
     new = not TRACKER.exists()
-    with open(TRACKER, "a", newline="", encoding="utf-8") as f:
+    # utf-8-sig: a BOM at the start of a new file so Excel on Windows shows accents and dashes correctly
+    with open(TRACKER, "a", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=COLS)
         if new:
             w.writeheader()
@@ -77,12 +78,17 @@ def manual(company, role, link, proof):
 
 
 if __name__ == "__main__":
+    for _s in (sys.stdout, sys.stderr):   # Windows consoles default to cp1252
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     a = sys.argv[1:]
     if not a or a[0] in ("-h", "--help"):
         sys.exit(__doc__)
     if a[0] == "--list":
         if TRACKER.exists():
-            print(TRACKER.read_text(encoding="utf-8"))
+            print(TRACKER.read_bytes().decode("utf-8-sig", errors="replace"))
         else:
             print("no applications logged yet")
     elif a[0] == "--manual":

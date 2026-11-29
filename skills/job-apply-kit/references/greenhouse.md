@@ -19,7 +19,8 @@ fixed: tell the user to click Submit again rather than refilling.
 
 ## Widgets
 - Dropdowns are react-select. Synthetic clicks/keys don't open them; the filler calls the widget's own
-  `selectOption` in the page's main world (Greenhouse's CSP allows an injected `<script>`).
+  `selectOption` in the page's main world (Mac: an injected `<script>`, which Greenhouse's CSP allows; Windows: the
+  DevTools port evaluates in the page directly).
 - **Phone country** `#country`: `United States +1`. An intl-tel-input listbox `#iti-0__country-listbox` is a hidden
   decoy; ignore it.
 - **Location (City)** `#candidate-location` loads options as you type; the filler types

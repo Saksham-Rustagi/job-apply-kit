@@ -33,6 +33,7 @@ fi
 
 # 3. Rule tests (fictional people, no network)
 if "$PY" applyq/test_rules.py >/tmp/jak_tests.txt 2>&1; then ok "answer-rule tests: $(tail -1 /tmp/jak_tests.txt)"; else bad "rule tests failed:"; cat /tmp/jak_tests.txt; fi
+if "$PY" applyq/test_platform.py >/tmp/jak_tests.txt 2>&1; then ok "plumbing tests: $(tail -1 /tmp/jak_tests.txt)"; else bad "plumbing tests failed:"; cat /tmp/jak_tests.txt; fi
 
 # 4. Hermes: load the skill from this folder, and make sure commands run on this Mac (not in a sandbox)
 HERMES="$(command -v hermes || ls ~/.local/bin/hermes 2>/dev/null || true)"

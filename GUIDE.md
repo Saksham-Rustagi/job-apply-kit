@@ -1,5 +1,7 @@
 # The guide: applying to jobs with Hermes
 
+*On Windows? Use [GUIDE-windows.md](GUIDE-windows.md) instead.*
+
 This kit is the setup I used for my new-grad search: an AI agent (Hermes) fills job applications in your own Chrome
 from a profile you write once, reads every field back, drafts essays from your real background, and stops at the
 Submit button. **You review each tab and click Submit yourself.** It's built for new-grad 2027 software roles in the

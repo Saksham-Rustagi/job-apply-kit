@@ -4,8 +4,10 @@ Goal: `profile/profile.jsonc` filled and passing `python3 applyq/candidate.py`, 
 enough real detail for essays. Takes ~15 minutes with the user.
 
 ## 1. Start from their documents, not from questions
-1. Ask for the resume PDF path (e.g. `~/Documents/resume.pdf`). Read it (`pdftotext` if installed, else open it as
-   `file://` in Chrome and read the text). Fill name, contact, education, work, skills from it.
+1. Ask for the resume PDF path (e.g. `~/Documents/resume.pdf`). Read it with Hermes's file reader (it extracts PDF
+   text), `pdftotext` if installed, or open it as `file://` in Chrome and read the text. On Windows ask for
+   the path the way Explorer shows it and write it into the profile with forward slashes
+   (`C:/Users/jo/Documents/resume.pdf`). Fill name, contact, education, work, skills from it.
 2. `cp profile/profile.example.jsonc profile/profile.jsonc` and write what the resume settles.
 3. Copy `profile/reference.example.txt` to `profile/reference.txt` and paste the resume text into it as a start.
 

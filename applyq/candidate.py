@@ -20,6 +20,24 @@ PROFILE = PROFILE_DIR / "profile.jsonc"
 EXAMPLE = PROFILE_DIR / "profile.example.jsonc"
 
 
+def utf8_stdio():
+    """Windows consoles default to cp1252: print job titles, names and essays as UTF-8 instead of crashing."""
+    for st in (sys.stdout, sys.stderr):
+        try:
+            st.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+def win_path(v):
+    """On Windows, accept Git Bash style /c/Users/... (what the agent's shell shows) as C:/Users/..."""
+    if os.name == "nt":
+        m = re.match(r"^/([a-zA-Z])(/.*)?$", v)
+        if m:
+            return m.group(1).upper() + ":" + (m.group(2) or "/")
+    return v
+
+
 def _strip_comments(text):
     return "\n".join("" if line.lstrip().startswith("//") else line for line in text.splitlines())
 
@@ -27,15 +45,23 @@ def _strip_comments(text):
 def load(path=None):
     p = Path(path or os.environ.get("JOB_KIT_PROFILE") or PROFILE)
     if not p.exists():
-        sys.exit("No profile at %s.\nCopy the template first:  cp %s %s" % (p, EXAMPLE, PROFILE))
-    raw = _strip_comments(p.read_text(encoding="utf-8"))
+        sys.exit("No profile at %s.\nCopy the template first:  cp %s %s\n(or run install.sh / install.ps1, which does it)" % (p, EXAMPLE, PROFILE))
+    try:
+        raw = _strip_comments(p.read_text(encoding="utf-8-sig"))   # -sig: Notepad's "UTF-8 with BOM" is fine too
+    except UnicodeDecodeError:
+        sys.exit("%s is not saved as UTF-8 (an accented letter was saved in another encoding).\n"
+                 "Open it in Notepad, File > Save as, Encoding: UTF-8, and save again." % p)
     try:
         return json.loads(raw)
     except json.JSONDecodeError as e:
         line = raw.splitlines()[e.lineno - 1] if e.lineno - 1 < len(raw.splitlines()) else ""
+        hint = ""
+        if "escape" in e.msg:
+            hint = ("\nWindows paths: write C:/Users/you/Documents/resume.pdf with forward slashes "
+                    "(a single backslash is not allowed in JSON).")
         sys.exit("profile.jsonc is not valid JSON (line %d, col %d): %s\n    %s\n"
                  "Common causes: a missing comma between fields, a trailing comma before } or ], "
-                 "or a comment after a value on the same line." % (e.lineno, e.colno, e.msg, line.strip()))
+                 "or a comment after a value on the same line.%s" % (e.lineno, e.colno, e.msg, line.strip(), hint))
 
 
 class Profile(object):
@@ -59,7 +85,7 @@ class Profile(object):
     def path(self, key):
         """A file path from the `files` section, with ~ expanded."""
         v = self.get("files." + key)
-        return os.path.expanduser(v) if v else ""
+        return os.path.expanduser(win_path(v)) if v else ""
 
     # convenience
     @property
@@ -109,6 +135,7 @@ def check(P):
 
 
 if __name__ == "__main__":
+    utf8_stdio()
     P = Profile(load(sys.argv[1] if len(sys.argv) > 1 else None))
     e, w = check(P)
     for x in e:

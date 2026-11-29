@@ -130,6 +130,7 @@ CASES = [
 
 
 def main():
+    candidate.utf8_stdio()
     applyq.BANK = Path("/nonexistent/bank.json")
     bad = 0
     for prof, label, opts, ftype, req, job, want, want_src in CASES:

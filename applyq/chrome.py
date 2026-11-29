@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""Fill Greenhouse / Ashby / Lever application forms in YOUR real Google Chrome, over AppleScript (macOS only).
+"""Fill Greenhouse / Ashby / Lever application forms in a real, visible Google Chrome that YOU submit from.
 
-Why your real Chrome: ATS bot checks (Greenhouse reCAPTCHA) flag fresh automation browsers and answer Submit with an
-email "security code". In your own signed-in Chrome you are scored as a person, and YOU click Submit.
+Why a real Chrome: ATS bot checks (Greenhouse reCAPTCHA) flag fresh automation browsers and answer Submit with an
+email "security code". In a normal, signed-in Chrome you are scored as a person, and YOU click Submit.
 
-One-time setup: Chrome menu View > Developer > Allow JavaScript from Apple Events (tick it). The first command will
-make macOS ask "Terminal/Hermes wants to control Google Chrome": click OK.
+Two ways to reach Chrome (picked automatically; override with JAK_CHROME_BACKEND=applescript|cdp):
+  Mac      AppleScript drives your everyday Chrome. One-time setup: Chrome menu View > Developer > Allow JavaScript
+           from Apple Events (tick it). The first command makes macOS ask "Terminal/Hermes wants to control Google
+           Chrome": click OK.
+  Windows  The DevTools protocol (applyq/cdp.py) drives a separate "Job Apply" Chrome with its own profile, because
+           Chrome 136+ refuses remote control of your everyday profile. Start it with `launch` (or the
+           "Chrome (Job Apply)" shortcut from install.ps1) and sign in to Google in it once.
 
-CLI (prints JSON):
+CLI (prints JSON; on Windows type `py` instead of `python3`):
+  python3 applyq/chrome.py launch [url]              Windows: start the Job Apply Chrome (no-op if it's running)
+  python3 applyq/chrome.py check                     test the connection to Chrome (opens and closes a blank tab)
   python3 applyq/chrome.py open <key> <url>          open a new tab in the front Chrome window, remember it as <key>
   python3 applyq/chrome.py find <key> <url-substring> adopt a tab you opened yourself
   python3 applyq/chrome.py fill <key> <job id> [--over answers.json] [--no-resume]
@@ -19,7 +26,8 @@ CLI (prints JSON):
   python3 applyq/chrome.py combo <key> <ashby field path> "<text>" "<regex>"  Ashby searchable dropdown (e.g. "Linked" "^LinkedIn$")
   python3 applyq/chrome.py status <key>              SUBMITTED / CODE (security-code step) / open
   python3 applyq/chrome.py scroll <key>              scroll the Submit button into view (never clicks it)
-  python3 applyq/chrome.py js <key> "<js expression>"  run JS in the tab (isolated world, DOM only) and print the result
+  python3 applyq/chrome.py js <key> "<js expression>"  run JS in the tab and print the result (DOM only)
+  python3 applyq/chrome.py front <key>               Windows: bring that tab to the front
   python3 applyq/chrome.py close <key>
   python3 applyq/chrome.py tabs
 
@@ -41,8 +49,74 @@ _sys.path.insert(0, str(ROOT))
 if __name__ == '__main__' and (len(_sys.argv) < 2 or _sys.argv[1] in ('-h', '--help', 'help')):
     print(__doc__)
     raise SystemExit(0)
+
+
+def _utf8_stdio():
+    for s in (_sys.stdout, _sys.stderr):   # Windows consoles default to cp1252; job titles and essays are not
+        try:
+            s.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
+
+
+def _early(cmd, a):
+    """launch / check work before a profile exists (first-time setup)."""
+    backend = (_os.environ.get("JAK_CHROME_BACKEND") or ("applescript" if _sys.platform == "darwin" else "cdp")).lower()
+    if cmd == 'launch':
+        if backend != 'cdp':
+            return "Mac: nothing to launch, the kit drives your everyday Chrome over AppleScript."
+        import cdp as _c
+        try:
+            return _c.launch(a[0] if a else None)
+        except _c.CDPError as e:
+            return 'ERR ' + str(e)
+    # check
+    if backend != 'cdp':
+        try:
+            r = _sp.run(['osascript', '-e', 'tell application "Google Chrome" to return (count of windows) as text'],
+                        capture_output=True, text=True, timeout=45)
+            out, err = r.stdout.strip(), r.stderr.strip()
+        except Exception as e:
+            out, err = '', str(e)
+        return {'backend': 'applescript', 'chrome_windows': out, 'error': err or None, 'ok': not err,
+                'next': 'run: python3 applyq/chrome.py open test https://example.com, then js test "document.title"'}
+    import cdp as _c
+    v = _c.alive()
+    res = {'backend': 'cdp', 'port': _c.PORT, 'profile_dir': _c.profile_dir(), 'chrome': _c.browser_path()}
+    if not v:
+        res['ok'] = False
+        res['error'] = _c.NOT_RUNNING
+        return res
+    res['browser'] = v.get('Browser')
+    bad = _c.owner_problem(v)
+    if bad:
+        res['ok'] = False
+        res['error'] = bad
+        return res
+    try:
+        tid = _c.new_tab('about:blank')
+        _time.sleep(0.5)
+        res['js'] = _c.evaluate(tid, "[1+1, navigator.webdriver === true ? 'webdriver-flag-ON' : 'webdriver-flag-off'].join(' ')")
+        _c.close_tab(tid)
+        res['ok'] = res['js'] == '2 webdriver-flag-off'
+    except _c.CDPError as e:
+        res['ok'] = False
+        res['error'] = str(e)
+    return res
+
+
+if __name__ == '__main__' and _sys.argv[1] in ('launch', 'check'):
+    _utf8_stdio()
+    _r = _early(_sys.argv[1], _sys.argv[2:])
+    print(_json.dumps(_r, indent=1, ensure_ascii=False) if not isinstance(_r, str) else _r)
+    raise SystemExit(0 if (not isinstance(_r, str) or not _r.startswith('ERR')) and
+                     (not isinstance(_r, dict) or _r.get('ok', True)) else 1)
 import candidate  # noqa: E402
 import applyq  # noqa: E402
+
+BACKEND = (_os.environ.get("JAK_CHROME_BACKEND") or ("applescript" if _sys.platform == "darwin" else "cdp")).lower()
+if BACKEND == "cdp":
+    import cdp  # noqa: E402
 
 _TABS = str(KIT / "state" / "chrome_tabs.json")
 PLANS = str(ROOT / "plans")
@@ -66,15 +140,32 @@ def chrome_osa(script, timeout=45):
 
 
 def _tabs():
-    return _json.load(open(_TABS)) if _os.path.exists(_TABS) else {}
+    if not _os.path.exists(_TABS):
+        return {}
+    with open(_TABS, encoding='utf-8') as f:
+        return _json.load(f)
 
 
 def _save_tabs(t):
     _os.makedirs(_os.path.dirname(_TABS), exist_ok=True)
-    _json.dump(t, open(_TABS, 'w'), indent=1)
+    with open(_TABS, 'w', encoding='utf-8') as f:
+        _json.dump(t, f, indent=1)
+
+
+def _remember(key, ref):
+    t = _tabs()
+    t[key] = ref
+    _save_tabs(t)
 
 
 def chrome_open(key, url):
+    if BACKEND == 'cdp':
+        try:
+            ref = 'cdp:' + cdp.new_tab(url)
+        except cdp.CDPError as e:
+            return 'ERR ' + str(e)
+        _remember(key, ref)
+        return ref
     out, err = chrome_osa('tell application "Google Chrome"\n if (count of windows) = 0 then make new window\n'
                           ' set w to front window\n set t to make new tab at end of tabs of w '
                           'with properties {URL:"%s"}\n return (id of w as text) & "," & (id of t as text)\nend tell' % url)
@@ -87,6 +178,15 @@ def chrome_open(key, url):
 
 def chrome_find(key, needle):
     """Adopt a tab you opened yourself: first tab whose URL contains `needle`."""
+    if BACKEND == 'cdp':
+        try:
+            tid = cdp.find_tab(needle)
+        except Exception as e:
+            return 'ERR ' + (str(e) if isinstance(e, cdp.CDPError) else cdp.NOT_RUNNING)
+        if not tid:
+            return 'not found'
+        _remember(key, 'cdp:' + tid)
+        return 'cdp:' + tid
     out, err = chrome_osa('tell application "Google Chrome"\n repeat with w in windows\n  repeat with t in tabs of w\n'
                           '   if URL of t contains "%s" then return (id of w as text) & "," & (id of t as text)\n'
                           '  end repeat\n end repeat\n return ""\nend tell' % needle.replace('"', ''))
@@ -101,11 +201,25 @@ def _tab(key):
     t = _tabs()
     if key not in t:
         raise SystemExit("unknown tab key %r: use `open` or `find` first (known: %s)" % (key, ", ".join(t) or "none"))
-    return t[key].split(',')
+    ref = t[key]
+    if ref.startswith('cdp:') != (BACKEND == 'cdp'):
+        raise SystemExit("tab %r was opened by the other Chrome backend: open it again" % key)
+    return [ref[4:]] if ref.startswith('cdp:') else ref.split(',')
 
 
 def close_tab(key):
-    """Close a tab and forget it. A tab you already closed errors with "Can't get tab id": the key is dropped."""
+    """Close a tab and forget it. A tab you already closed errors with "Can't get tab id" (Mac) or
+    "tab already closed" (Windows): the key is dropped either way."""
+    if BACKEND == 'cdp':
+        (tid,) = _tab(key)
+        try:
+            msg = 'closed' if cdp.close_tab(tid) else 'tab already closed'
+        except Exception as e:
+            msg = 'ERR ' + (str(e) if isinstance(e, cdp.CDPError) else cdp.NOT_RUNNING)
+        tabs = _tabs()
+        tabs.pop(key, None)
+        _save_tabs(tabs)
+        return msg
     w, t = _tab(key)
     out, err = chrome_osa('tell application "Google Chrome" to close (tab id %s of window id %s)' % (t, w))
     tabs = _tabs()
@@ -115,7 +229,11 @@ def close_tab(key):
 
 
 def cjs(key, code, timeout=45):
-    """JS in the tab's ISOLATED world (DOM only; no page globals, no React internals). Returns stdout."""
+    """Run a JS expression in the tab and return its value as text.
+    Mac: Chrome's ISOLATED world over AppleScript (DOM only; no page globals, no React internals).
+    Windows (CDP): the page's own world; everything written for the isolated world works there too."""
+    if BACKEND == 'cdp':
+        return _cdp_js(key, code, timeout)
     w, t = _tab(key)
     fd, path = _tf.mkstemp(suffix='.js')
     _os.write(fd, code.encode('utf-8'))
@@ -131,6 +249,55 @@ def cjs(key, code, timeout=45):
         return 'ERR TIMEOUT'
     finally:
         _os.remove(path)
+
+
+def _as_text(v):
+    """Match what AppleScript's `execute javascript` hands back: strings as-is, other values as text."""
+    if v is None:
+        return ''
+    if isinstance(v, bool):
+        return 'true' if v else 'false'
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    if isinstance(v, (int, float, str)):
+        return str(v)
+    return _json.dumps(v, ensure_ascii=False)
+
+
+def _cdp_js(key, code, timeout=45):
+    (tid,) = _tab(key)
+    try:
+        return _as_text(cdp.evaluate(tid, code, timeout))
+    except cdp.CDPError as e:
+        msg = str(e)
+        if 'TIMEOUT' in msg:
+            return 'ERR TIMEOUT'
+        try:
+            if cdp.alive() and not cdp.tab_exists(tid):
+                return 'ERR tab already closed (key %s)' % key
+        except Exception:
+            pass
+        return 'ERR ' + msg
+    except OSError as e:   # Windows: a tab closing mid-call is often WinError 10054, not a clean close
+        try:
+            if not cdp.alive():
+                return 'ERR ' + cdp.NOT_RUNNING
+            if not cdp.tab_exists(tid):
+                return 'ERR tab already closed (key %s)' % key
+        except Exception:
+            pass
+        return 'ERR ' + str(e)
+
+
+def front(key):
+    if BACKEND == 'cdp':
+        (tid,) = _tab(key)
+        try:
+            cdp.activate(tid)
+            return 'ok'
+        except Exception as e:
+            return 'ERR ' + (str(e) if isinstance(e, cdp.CDPError) else cdp.NOT_RUNNING)
+    return 'not needed on a Mac: the tab opened in your everyday Chrome'
 
 
 def tab_status(key):
@@ -156,7 +323,16 @@ const rselAny=(input, res)=>{ for(const re of res){ try{ return rsel(input, re);
 
 
 def cmain(key, body, timeout=45):
-    """Run `body` (JS statements ending in `return X;`) in the page MAIN world; returns {'ok':..,'r':X} via a DOM attribute."""
+    """Run `body` (JS statements ending in `return X;`) in the page MAIN world; returns {'ok':..,'r':X}.
+    Mac: injected as a <script> and read back via a DOM attribute. Windows (CDP): evaluated directly (no CSP limits)."""
+    if BACKEND == 'cdp':
+        out = _cdp_js(key, "(()=>{try{" + MAIN_PRELUDE + "const __r=(()=>{" + body + "})(); return JSON.stringify("
+                      "{ok:true,r:__r===undefined?null:__r});}catch(e){return JSON.stringify({ok:false,err:String(e&&e.message||e)});}})()",
+                      timeout)
+        try:
+            return _json.loads(out)
+        except Exception:
+            return {'ok': False, 'raw': out}
     wrapped = ("(()=>{try{" + MAIN_PRELUDE + "const __r=(()=>{" + body + "})(); document.documentElement.dataset.probe="
                "JSON.stringify({ok:true,r:__r===undefined?null:__r});}catch(e){document.documentElement.dataset.probe="
                "JSON.stringify({ok:false,err:String(e&&e.message||e)});}})();")
@@ -216,8 +392,9 @@ def attach_iso(key, selector='#_systemfield_resume', path=None):
 def load_plan(job_id):
     p = _os.path.join(PLANS, job_id + '.json')
     if not _os.path.exists(p):
-        raise SystemExit("no plan for %s: run `python3 applyq/applyq.py build` first" % job_id)
-    return _json.load(open(p))
+        raise SystemExit("no plan for %s: run `%s applyq/applyq.py build` first" % (job_id, 'py' if _os.name == 'nt' else 'python3'))
+    with open(p, encoding='utf-8') as f:
+        return _json.load(f)
 
 
 def _blank(ans):
@@ -617,11 +794,15 @@ def lever_location(key):
     t = iso(key, TYPE % _json.dumps(query)).get('r')
     if t != 'typed':
         return t
+    # Lever lists "Durham, NC, USA": also accept "<city>, <state abbr>" when the profile's match text is the
+    # Greenhouse-style "Durham, North Carolina".
+    abbr = _pg('location.state_abbr')
+    pats = [_re.escape(want)] + (['^' + _re.escape('%s, %s' % (_pg('location.city'), abbr)) + r'\b'] if abbr and _pg('location.city') else [])
     for _ in range(15):
         _time.sleep(0.7)
-        r = iso(key, "const os=[...document.querySelectorAll('.dropdown-location')]; const o=os.find(o=>new RegExp(%s,'i').test(o.textContent)); "
+        r = iso(key, "const os=[...document.querySelectorAll('.dropdown-location')]; let o=null; for(const p of %s){ o=os.find(o=>new RegExp(p,'i').test(o.textContent.trim())); if(o) break; } "
                      "if(!o) return 'wait:'+os.length; o.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,view:window})); "
-                     "return 'picked '+o.textContent.trim();" % _json.dumps(_re.escape(want))).get('r')
+                     "return 'picked '+o.textContent.trim();" % _json.dumps(pats)).get('r')
         if str(r).startswith('picked'):
             return r
     typed = "%s, %s" % (_pg('location.city'), _pg('location.state_abbr') or _pg('location.state'))
@@ -698,10 +879,12 @@ def _main(argv):
     if len(argv) < 2 or argv[1] in ('-h', '--help', 'help'):
         print(__doc__)
         return
+    _utf8_stdio()
     cmd, a = argv[1], argv[2:]
     over = None
     if '--over' in a:
-        over = _json.load(open(a[a.index('--over') + 1]))
+        with open(a[a.index('--over') + 1], encoding='utf-8-sig') as f:
+            over = _json.load(f)
     resume = '--no-resume' not in a
     if cmd == 'open':
         r = chrome_open(a[0], a[1])
@@ -725,6 +908,8 @@ def _main(argv):
         r = scroll_submit(a[0])
     elif cmd == 'js':
         r = cjs(a[0], a[1])
+    elif cmd == 'front':
+        r = front(a[0])
     elif cmd == 'close':
         r = close_tab(a[0])
     elif cmd == 'tabs':

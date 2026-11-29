@@ -8,7 +8,8 @@ public board JSON does not mean closed: unlisted postings keep a live form.
 ## Page structure
 - React app with **no `<form>` element**. Questions are `div[data-field-path="<path>"]`; the label carries class
   `_required_` when required. The input id is the field path.
-- Ashby's CSP blocks injected scripts, so everything runs in Chrome's isolated world (DOM only). That's fine:
+- Ashby's CSP blocks injected scripts, so on a Mac everything runs in Chrome's isolated world (DOM only); on Windows
+  the DevTools port runs the same code in the page directly. Either way it's DOM-only and fine:
   native value setter + `input`/`change` events update React state.
 - **Yes/No** = a pair of `button[data-option=yes|no]`; `aria-pressed="true"` confirms. These are toggles: clicking a
   pressed button clears it. The filler only clicks when not already pressed.

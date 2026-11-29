@@ -5,7 +5,7 @@
 //
 // Format: plain JSON. Lines starting with // are comments. Do NOT put a comment after a value on the
 // same line, and do not leave a comma after the last item in a { } or [ ] block.
-// Check it any time with:   python3 applyq/candidate.py
+// Check it any time with:   python3 applyq/candidate.py   (Windows: py applyq/candidate.py)
 //
 // Leave anything you don't know as "". The bot will NEVER guess it: questions that need it are marked
 // "you" and show up in `python3 applyq/applyq.py missing`.
@@ -172,7 +172,8 @@
   },
 
   "files": {
-    // Full paths on your Mac. ~ is fine.
+    // Full paths. ~ is fine. Windows: use forward slashes, e.g. "C:/Users/you/Documents/resume.pdf"
+    // (a single backslash is invalid JSON).
     "resume": "~/job-search/resume.pdf",
     "transcript": "",
     // Long free-text "everything about me" file the essay drafts are grounded in (template:

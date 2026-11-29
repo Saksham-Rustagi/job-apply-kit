@@ -1374,6 +1374,7 @@ def hide(job_id, reason):
 
 def main(argv):
     global P
+    candidate.utf8_stdio()
     cmd = argv[1] if len(argv) > 1 else "summary"
     if cmd in ("build", "plan", "next", "summary", "missing"):
         P = candidate.Profile(candidate.load())
